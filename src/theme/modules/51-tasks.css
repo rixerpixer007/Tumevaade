@@ -31,6 +31,23 @@
   color: var(--sid-text-2) !important;
 }
 
+/* Tera homework excerpts retain Stuudium's clipping and open-in-Tera overlay. */
+.section.todos .todo_content_tera_preview {
+  color: var(--sid-text-2) !important;
+  background: var(--sid-surface-2) !important;
+  border-color: var(--sid-border) !important;
+  border-radius: var(--sid-radius-sm) !important;
+}
+
+.section.todos .todo_content_tera_preview_redacted_overlay {
+  color: var(--sid-accent) !important;
+  background: linear-gradient(to bottom, transparent, var(--sid-surface-2) 70%) !important;
+}
+
+.section.todos .todo_content_tera_preview_redacted_overlay:is(:hover, :focus-visible) {
+  color: var(--sid-accent-strong) !important;
+}
+
 .section.todos .todo_created {
   color: var(--sid-text-3) !important;
 }
