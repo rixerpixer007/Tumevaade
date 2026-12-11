@@ -65,8 +65,18 @@ const candidate = createPublishedAndroidMetadata({
   current,
 });
 verifyAndroidApk(path.join(output, apkName), versions);
+function report(message) {
+  console.log(message);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Android updater\n\n${message}\n`);
+  }
+}
 if (!candidate) {
-  console.log("Release is already active or has been superseded; no metadata change.");
+  report(
+    current.versionCode === versions.androidVersionCode
+      ? `Android ${version} is already active.`
+      : `Android ${version} was superseded by a newer updater version.`,
+  );
   process.exit(0);
 }
 const request = path.join(output, "activate-request.json");
@@ -80,4 +90,4 @@ fs.writeFileSync(
   }),
 );
 gh(["api", "--method", "PUT", `repos/${repo}/contents/release/android.json`, "--input", request]);
-console.log(`Activated Android ${version} from verified public release assets.`);
+report(`Activated Android ${version} from verified public release assets.`);

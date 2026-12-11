@@ -1,0 +1,15 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Publish",
+      "icon": "build",
+      "command": "node scripts/release-dispatch.mjs"
+    },
+    {
+      "name": "Publish dry run",
+      "icon": "test",
+      "command": "node scripts/release-dispatch.mjs --dry-run"
+    }
+  ]
+}

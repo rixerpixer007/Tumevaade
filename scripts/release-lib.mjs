@@ -66,6 +66,44 @@ export function bumpVersions(current, version, target) {
   return next;
 }
 
+export function releaseNotesPath({ target, version }) {
+  return `release/notes/${target}-v${version}.md`;
+}
+
+export function readPreparedRelease({ dryRun = false } = {}) {
+  const versions = readVersions("release/version.properties");
+  if (dryRun && !fs.existsSync("release/prepared.json")) {
+    return { versions, android: true, extension: true };
+  }
+  if (!fs.existsSync("release/prepared.json")) {
+    throw new Error("Prepare a release with npm run release:bump first.");
+  }
+  const { target, version } = JSON.parse(fs.readFileSync("release/prepared.json", "utf8"));
+  validateVersion(version);
+  if (!["all", "android", "extension"].includes(target)) {
+    throw new Error("The prepared release has an invalid platform selection.");
+  }
+  const android = target !== "extension";
+  const extension = target !== "android";
+  if (
+    (android && version !== versions.androidVersionName) ||
+    (extension && version !== versions.extensionVersion)
+  ) {
+    throw new Error("The prepared release does not match release/version.properties.");
+  }
+  const notesPath = releaseNotesPath({ target, version });
+  const notes = fs.existsSync(notesPath)
+    ? fs
+        .readFileSync(notesPath, "utf8")
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .trim()
+    : "";
+  if (!dryRun && !/^(?:[-*]) +\S/m.test(notes)) {
+    throw new Error(`Add the reviewed Estonian release notes to ${notesPath}.`);
+  }
+  return { versions, android, extension, notes };
+}
+
 export function formatVersions(values) {
   return (
     "# Source versions. release/android.json describes the last published APK instead.\n" +

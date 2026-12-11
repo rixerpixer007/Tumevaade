@@ -215,9 +215,11 @@ extension.
 ### Update the project version
 
 `npm run release:bump -- <version> [all|extension|android]` updates the central
-`release/version.properties` and npm version mirrors. The default target is
-`all`; selecting Android also increments its version code. This creates no
-commit/tag and leaves public update metadata unchanged.
+`release/version.properties` and npm version mirrors, records the platform
+selection in `release/prepared.json`, and provides a version-specific notes file
+under `release/notes/`. The default target is `all`. Selecting Android also
+increments its version code. The resulting change can be reviewed and committed
+before publication through the [T3 action](RELEASE_AUTOMATION_PLAN.md).
 
 `npm run version:check` detects invalid versions or stale npm mirrors without
 writing files. `npm run version:sync` repairs npm mirrors after a manual edit to

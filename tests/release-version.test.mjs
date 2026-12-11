@@ -65,6 +65,11 @@ test("CLI syncs mirrors, detects drift, and never edits published updater metada
   const cli = path.join(root, "scripts/release-version.mjs");
   execFileSync(process.execPath, [cli, "bump", "0.1.8"]);
   expect(readVersions(source).androidVersionCode).toBe(11);
+  expect(JSON.parse(fs.readFileSync(path.join(root, "release/prepared.json")))).toEqual({
+    target: "all",
+    version: "0.1.8",
+  });
+  expect(fs.existsSync(path.join(root, "release/notes/all-v0.1.8.md"))).toBe(true);
   expect(
     JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"))).packages[""].version,
   ).toBe("0.1.8");
@@ -73,6 +78,12 @@ test("CLI syncs mirrors, detects drift, and never edits published updater metada
   expect(spawnSync(process.execPath, [cli, "check"]).status).not.toBe(0);
   execFileSync(process.execPath, [cli, "sync"]);
   execFileSync(process.execPath, [cli, "check"]);
+  execFileSync(process.execPath, [cli, "bump", "0.1.9", "android"]);
+  expect(JSON.parse(fs.readFileSync(path.join(root, "release/prepared.json")))).toEqual({
+    target: "android",
+    version: "0.1.9",
+  });
+  expect(readVersions(source).extensionVersion).toBe("0.1.8");
   const before = fs.readFileSync(source, "utf8");
   expect(spawnSync(process.execPath, [cli, "bump", "0.1.7"]).status).not.toBe(0);
   expect(fs.readFileSync(source, "utf8")).toBe(before);

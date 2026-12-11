@@ -9,6 +9,12 @@ on:
         description: Numeric published release ID to retry activation
         required: true
         type: string
+  workflow_call:
+    inputs:
+      release_id:
+        description: Numeric release ID published by the calling workflow
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -52,3 +58,7 @@ jobs:
           RELEASE_ID: ${{ inputs.release_id }}
           ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: node scripts/release-activate-android.mjs
+      - name: Report activation failure
+        if: failure()
+        run: |
+          printf '## Android updater\n\nActivation failed. Retry this job for the same published APK.\n' >> "$GITHUB_STEP_SUMMARY"

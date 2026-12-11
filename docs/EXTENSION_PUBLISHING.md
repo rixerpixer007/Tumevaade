@@ -7,9 +7,10 @@ This is the current release guide for the approved distribution plan:
 2. Document **Microsoft Edge Add-ons** as an optional additional Chromium
    channel; do not open or submit that listing before it is explicitly approved.
 
-No command in this guide publishes automatically. Store registration, identity
-or trader declarations, listing approval, payment, upload, and final submission
-must be performed by the project owner in the relevant store dashboard.
+Use the [T3 Publish action](RELEASE_AUTOMATION_PLAN.md#maintainer-workflow) for
+routine updates to the existing Chrome listing. Initial registration, identity
+and trader declarations, listing edits, and changes to store disclosures are
+managed by the owner in the Developer Dashboard.
 
 The dashboard-ready draft text, permission justifications, asset status, and
 owner-required fields are tracked in [`CHROMEWEBSTORE.md`](CHROMEWEBSTORE.md).
@@ -302,17 +303,39 @@ Check both installs from the public listing, not just the unpacked build.
 
 ## 8. Publish an update
 
-1. Fix or implement the approved change and complete repository review.
-2. Increase `package.json` with `npm version ... --no-git-tag-version`.
-3. Run the fresh production and live-browser verification above.
-4. In the existing store item, upload the newly generated ZIP under the package
-   or new-package action.
-5. Update listing text, screenshots, privacy statements, support information,
-   and permission justifications if behavior changed.
-6. Submit the update for review.
-7. Use a partial/staged rollout when the dashboard offers it and the change has
-   meaningful risk. Increase the percentage only after monitoring support and
-   browser checks.
+1. Prepare the version with `npm run release:bump -- <version> extension` for a
+   Chrome-only release, or omit `extension` to include Android. Review the
+   generated Estonian notes with the version change.
+2. Check any listing, privacy, or permission changes in the Developer Dashboard.
+   Use the [local packaging steps](#5-create-a-reproducible-production-package)
+   and browser checks when the change warrants hands-on verification.
+3. Once the prepared change is on GitHub’s `main`, update the local `main`
+   checkout and run **Publish** in T3 Code. The run summary reports when the
+   Chrome package is accepted for review. Approval publishes it automatically.
+4. If the run reports a failed API operation, retry Chrome from the original
+   Actions run. Read the Dashboard’s policy feedback and prepare a corrected
+   version if Google rejects the update in review. Use the Dashboard for manual
+   submission or recovery when the workflow cannot identify the uploaded draft.
+
+### Configure Chrome publishing in GitHub
+
+1. Enable the Chrome Web Store API in Google Cloud and link a service account to
+   the owner’s Chrome Web Store publisher under **Account** in the Dashboard.
+   Follow [Google’s service account guide](https://developer.chrome.com/docs/webstore/service-accounts).
+2. Verify that **Verified CRX Uploads** under **Package** is off for this listing.
+   If it is on, keep the existing protection and use the signed CRX publication
+   procedure until the automation supports that signing key and file format.
+3. In GitHub, create the **chrome-release** environment with selected deployment
+   branches limited to `main`. Set `CWS_PUBLISHER_ID` as an environment variable
+   using the owning publisher’s ID. Add the service account JSON as the
+   `CWS_SERVICE_ACCOUNT_KEY` environment secret. Enter the key directly in Secrets.
+4. Run **Publish dry run** from a synced `main` and verify that the GitHub summary
+   confirms authenticated read-only access to the listing. The dry run builds the
+   ZIP without uploading it or changing the review state.
+
+The stored JSON key is long-lived. The publishing step exchanges it for a scoped
+short-lived token. When replacing the key, update the GitHub secret, verify the
+new key with a dry run, and revoke the old key in Google Cloud.
 
 Chrome's current update, rollout, and rollback controls are documented in
 [Update your Chrome Web Store item](https://developer.chrome.com/docs/webstore/update).

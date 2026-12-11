@@ -1,48 +1,65 @@
-name: Prepare Android release
+name: Publish Tumevaade
 
 on:
-  push:
-    branches: [main]
-    paths: [release/version.properties]
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full SHA of the reviewed commit on main
+        required: true
+        type: string
+      dry_run:
+        description: Build and verify without signing or publishing
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: prepare-android-release
+  group: publish-tumevaade
   cancel-in-progress: false
 
 jobs:
-  detect:
-    if: github.repository == 'rixerpixer007/Tumevaade' && github.ref == 'refs/heads/main'
+  prepare:
     runs-on: ubuntu-latest
     outputs:
-      changed: ${{ steps.version.outputs.changed }}
-      version: ${{ steps.version.outputs.version }}
+      android: ${{ steps.release.outputs.android }}
+      extension: ${{ steps.release.outputs.extension }}
+      extension_version: ${{ steps.release.outputs.extension_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
           package-manager-cache: false
-      - id: version
-        run: node scripts/release-detect-android.mjs
-      - name: Reject existing release tags
-        if: steps.version.outputs.changed == 'true'
+      - id: release
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          COUNT=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/android-v$VERSION" --jq "map(select(.ref == \"refs/tags/android-v$VERSION\")) | length")
-          test "$COUNT" = 0
+          RELEASE_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/release-preflight.mjs
 
-  build:
-    needs: detect
-    if: needs.detect.outputs.changed == 'true'
+  checks:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  android-build:
+    needs: [prepare, checks]
+    if: needs.prepare.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -64,8 +81,6 @@ jobs:
           packages: platforms;android-37.0 build-tools;37.0.0
           log-accepted-android-sdk-licenses: false
       - run: npm ci
-      - run: npm run build:mobile:web
-      - run: npm run validate
       - run: npm run validate:android
       - name: Build release APK without signing credentials
         run: node scripts/run-android-gradle.mjs :app:assembleRelease -PtumevaadeUnsignedRelease=true
@@ -74,10 +89,11 @@ jobs:
           name: unsigned-android
           path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-          retention-days: 3
+          overwrite: true
 
-  sign:
-    needs: build
+  android-sign:
+    needs: android-build
+    if: inputs.dry_run == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: android-release
@@ -115,11 +131,16 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-release
-          path: .output/release/android/*
+          path: .output/release/android/*.apk
+          include-hidden-files: true
           if-no-files-found: error
+          overwrite: true
 
-  draft:
-    needs: sign
+  android-publish:
+    needs: android-sign
+    timeout-minutes: 10
+    outputs:
+      release_id: ${{ steps.publication.outputs.release_id }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,7 +156,109 @@ jobs:
         with:
           name: android-release
           path: .output/release/android
-      - name: Create draft with release notes and signed APK
+      - id: publication
+        name: Publish the verified APK with reviewed release notes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-draft-android.mjs
+        run: node scripts/release-publish-android.mjs
+
+  android-activate:
+    needs: android-publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-android.yml
+    with:
+      release_id: ${{ needs.android-publish.outputs.release_id }}
+
+  chrome-build:
+    needs: [prepare, checks]
+    if: needs.prepare.outputs.extension == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - run: npm run validate:build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: chrome-package
+          path: .output/tumevaade-${{ needs.prepare.outputs.extension_version }}-chrome.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
+  chrome-submit:
+    needs: chrome-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: chrome-release
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: chrome-package
+          path: .output
+      - name: Check Store access without mutation
+        if: inputs.dry_run
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+        run: node scripts/release-publish-chrome.mjs --status
+      - name: Restore receipt if this run was the last Store writer
+        if: ${{ !inputs.dry_run }}
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tumevaade-chrome"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/tumevaade-chrome/attempt.txt"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=chrome-submission-attempt&per_page=100" \
+            --paginate --slurp | jq '[.[].artifacts[] | select(.expired == false)] | sort_by(.created_at, .id) | last // {}' \
+            > "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json"
+          if [ "$(jq -r '.workflow_run.id // empty' "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json")" = "$GITHUB_RUN_ID" ]; then
+            printf 'id=%s\n' "$(jq -r '.id' "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json")" >> "$GITHUB_OUTPUT"
+            RECEIPT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=chrome-upload-receipt" --jq '.artifacts[] | select(.expired == false) | .id')
+            if [ -n "$RECEIPT" ]; then
+              gh run download "$GITHUB_RUN_ID" --name chrome-upload-receipt --dir "$RUNNER_TEMP/tumevaade-chrome/previous"
+            fi
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !inputs.dry_run }}
+        id: chrome-attempt
+        with:
+          name: chrome-submission-attempt
+          path: ${{ runner.temp }}/tumevaade-chrome/attempt.txt
+          if-no-files-found: error
+          overwrite: true
+      - name: Submit the verified ZIP for Chrome review
+        if: ${{ !inputs.dry_run }}
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          CHROME_ATTEMPT_ID: ${{ steps.chrome-attempt.outputs.artifact-id }}
+          PREVIOUS_CHROME_ATTEMPT_ID: ${{ steps.previous.outputs.id }}
+        run: node scripts/release-publish-chrome.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() && !inputs.dry_run }}
+        with:
+          name: chrome-upload-receipt
+          path: ${{ runner.temp }}/tumevaade-chrome/receipt.json
+          if-no-files-found: ignore
+          overwrite: true

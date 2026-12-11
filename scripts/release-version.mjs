@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { bumpVersions, formatVersions, readVersions } from "./release-lib.mjs";
+import { bumpVersions, formatVersions, readVersions, releaseNotesPath } from "./release-lib.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const source = path.join(root, "release/version.properties");
@@ -39,7 +39,22 @@ if (command === "check") {
     throw new Error("Version mirrors are stale. Run npm run version:sync.");
 } else {
   // Validate all inputs before writing any files. No git, tags, or updater changes.
-  if (command === "bump") fs.writeFileSync(source, formatVersions(next));
+  if (command === "bump") {
+    const prepared = { target, version };
+    const notes = path.join(root, releaseNotesPath(prepared));
+    fs.mkdirSync(path.dirname(notes), { recursive: true });
+    if (!fs.existsSync(notes)) {
+      fs.writeFileSync(notes, "<!-- Lisa siia lühidalt kasutajale nähtavad muudatused. -->\n", {
+        flag: "wx",
+      });
+    }
+    fs.writeFileSync(source, formatVersions(next));
+    fs.writeFileSync(
+      path.join(root, "release/prepared.json"),
+      JSON.stringify(prepared, null, 2) + "\n",
+    );
+    console.log(`Release notes: ${releaseNotesPath(prepared)}`);
+  }
   for (const { file, metadata, stale } of mirrors) {
     if (stale) fs.writeFileSync(file, JSON.stringify(metadata, null, 2) + "\n");
   }

@@ -436,17 +436,10 @@ For a real release, publish metadata in this shape:
 }
 ```
 
-Release in this order so users are never directed to an incomplete download:
-
-1. Run `npm run release:bump -- <next-version> android` (or omit `android` to
-   bump both platforms). See [automated releases](#15-automated-android-releases).
-2. Build, sign, and validate the release APK with the permanent release key.
-3. Create the GitHub Release, upload the signed APK, and write the release notes.
-4. Download the uploaded APK and confirm its application ID, version, signing
-   certificate, and SHA-256 digest.
-5. The publication workflow verifies the public signed APK and generates
-   `release/android.json` from that APK and the tagged source version. For manual
-   releases/recovery, generate and deploy metadata from that exact APK last.
+The [automated release workflow](#15-automated-android-releases) publishes the
+signed APK first, then verifies it and activates the updater for that exact file.
+For manual recovery, follow the same order and verify the APK’s identity,
+signing certificate, and digest before changing update metadata.
 
 The update checker accepts only HTTPS release URLs under this repository's
 `/rixerpixer007/Tumevaade/releases` path, validates the manifest schema and checksum shape, and compares
@@ -538,30 +531,29 @@ does not use the unsafe legacy bridge as a fallback.
 
 ## 15. Automated Android releases
 
-Run `npm run release:bump -- <next-version> android` (omit `android` to bump both
-platforms), then commit and push to `main`. The workflow checks Android's version
-name/code across the whole push; comments and extension-only changes skip the
-build. `release/version.properties` is the source, while `release/android.json`
-continues describing the last published APK.
+Run `npm run release:bump -- <next-version> android` (omit `android` to select
+both platforms). Review the generated Estonian notes with the version change.
+Once the change is on GitHub’s `main`, update the local `main` checkout and click
+**Publish** in T3 Code. The action returns the GitHub Actions run link. Use
+**Publish dry run** to build and validate without using the Android signing key
+or publishing the APK. See the [publishing plan](RELEASE_AUTOMATION_PLAN.md).
 
-GitHub validates and builds without signing secrets, signs on a separate runner,
-and creates an `Android v<VERSION>` draft with only the APK as an uploaded asset.
-The Estonian template in `release/android-notes.md` leaves the changes section
-blank for the maintainer and uses the README's Android download button linked
-directly to the APK. The button image is pinned to the build commit. Review the
-draft, write the change bullets, and test the APK, then click **Publish release**.
-The publication workflow checks the public APK against GitHub's asset digest,
-verifies its embedded version and certificate, and generates `release/android.json`
-on `main`. Check that this activation succeeds. Prereleases do not activate
-stable update metadata; older releases cannot downgrade it.
+GitHub builds without signing credentials and signs on a separate runner. The
+workflow creates the `Android v<VERSION>` draft with the verified APK as its
+only asset, inserts the reviewed notes, and publishes it. The download button
+links directly to the APK and its image is pinned to the release commit.
 
-**Run workflow** on `main` retries preparation. Existing release tags are not
-overwritten. Activation can be retried with its manual numeric release-ID input.
-For manual recovery, download and verify the published APK, then run
-`npm run release:android:metadata -- <downloaded.apk>` from its matching source
-revision. Commit the resulting manifest as `release/android.json` only after
-checking that it does not replace a newer active update. Internal Actions
-artifacts may contain verification files; only the APK is attached to the release.
+The updater activation job checks the published asset digest, embedded version,
+and signing certificate before updating `release/android.json` on `main`.
+An older release cannot downgrade active metadata. The APK and activation
+statuses are shown independently in the Actions run.
+
+Retry failures in the original run. If APK publication succeeded and activation
+failed, rerun activation. For releases published manually, the activation
+workflow still listens for public release events and accepts a numeric release
+ID for manual recovery. If updating metadata by hand, generate it with
+`npm run release:android:metadata -- <downloaded.apk>` from the matching source
+revision and confirm it is newer than the active update before committing it.
 
 ### Signing configuration
 
