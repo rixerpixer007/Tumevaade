@@ -65,7 +65,7 @@ export function bumpVersions(current, version, target) {
   return next;
 }
 
-function selectedPlatforms(target) {
+export function selectedPlatforms(target) {
   if (!["all", "extension", "android"].includes(target)) {
     throw new Error("Target must be all, extension, or android.");
   }

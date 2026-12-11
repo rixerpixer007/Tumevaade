@@ -4,13 +4,13 @@ Maintainer-confirmed design. The [release workflow decision](adr/0001-start-both
 
 ## First-time setup
 
-1. Once the workflow is on GitHub’s `main`, import **Publish** and **Publish dry run** under T3 Code’s **Settings → Projects → Actions**. The project terminal needs Node and an authenticated GitHub CLI account with permission to dispatch the repository workflow.
+1. Import **Bump version**, **Publish**, and **Publish dry run** under T3 Code’s **Settings → Projects → Actions**. The project terminal needs Node. The two publishing actions also need the workflow on GitHub’s `main` and an authenticated GitHub CLI account with permission to dispatch it.
 2. Verify the [Android signing environment](MOBILE_DEVELOPMENT.md#signing-configuration) and complete the [Chrome publishing setup](EXTENSION_PUBLISHING.md#configure-chrome-publishing-in-github).
 3. Use **Publish dry run** to verify commit selection, both builds, the run link, and read-only Store access. It can build the current source versions before a new release is prepared.
 
 ## Maintainer workflow
 
-1. Prepare the version with `npm run release:bump`. A normal release selects both platforms. A platform-specific fix selects only Android or Chrome. Review the short Estonian notes with the version change. An agent draft should describe concrete, verified user-facing changes and use wording the maintainer is comfortable publishing. Use the existing local builds for any hands-on checks the change warrants.
+1. Run **Bump version** in T3 Code or use `npm run release:bump -- <version>`. The T3 action prompts for the platform and version, with both platforms and the next patch version selected by default. A platform-specific fix can select only Android or Chrome. Review the short Estonian notes with the version change. An agent draft should describe concrete, verified user-facing changes and use wording the maintainer is comfortable publishing. Use the existing local builds for any hands-on checks the change warrants.
 2. Get the reviewed changes onto GitHub’s `main`. In T3 Code, bring the local `main` checkout up to date and click **Publish**. The click authorizes publication of the selected platforms for that commit.
 3. Open the GitHub Actions run link returned by the action. The summary shows the selected versions, whether the Android APK is public and the updater is active, and whether Chrome accepted the submission. Chrome publishes automatically after approval.
 4. For a failed channel, retry the failed work from the original run. If Chrome rejected the submission during policy review, read the store feedback and prepare a corrected release. The other platform can continue.
