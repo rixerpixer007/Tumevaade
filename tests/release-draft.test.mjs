@@ -29,7 +29,7 @@ const draft = {
   assets: [asset],
 };
 
-function fixture(release = null) {
+function fixture(release = null, publicVersion = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tumevaade-publish-android-"));
   roots.push(root);
   for (const directory of ["release/notes", "bin", ".output/release/android"]) {
@@ -52,7 +52,10 @@ function fixture(release = null) {
     "- Parandatud Tera eelvaade.\n",
   );
   fs.writeFileSync(path.join(root, `.output/release/android/${apk}`), bytes);
-  fs.writeFileSync(path.join(root, "fixture.json"), JSON.stringify({ release, draft, sha }));
+  fs.writeFileSync(
+    path.join(root, "fixture.json"),
+    JSON.stringify({ release, draft, sha, publicVersion }),
+  );
   fs.writeFileSync(
     path.join(root, "bin/gh"),
     `#!/usr/bin/env node
@@ -63,11 +66,13 @@ fs.appendFileSync('calls.jsonl', JSON.stringify(args) + '\\n');
 const [command, subcommand] = args;
 let result;
 if (command === 'api' && args.some(arg => arg.endsWith('/releases?per_page=100'))) {
-  result = [state.release ? [state.release] : []];
+  result = [[state.release, state.publicVersion].filter(Boolean)];
 } else if (command === 'api' && subcommand.includes('/git/matching-refs/')) {
   result = state.release?.published_at ? [{ ref: 'refs/tags/${tag}' }] : [];
 } else if (command === 'api' && subcommand.endsWith('/commits/${tag}')) {
   result = { sha: state.sha };
+} else if (command === 'api' && subcommand.includes('/contents/release/version.properties')) {
+  result = { content: Buffer.from('extensionVersion=0.1.8\\nandroidVersionName=0.1.8\\nandroidVersionCode=12\\n').toString('base64') };
 } else if (command === 'api' && subcommand.includes('/contents/')) {
   result = { content: Buffer.from('{"versionCode":11}').toString('base64') };
 } else if (command === 'release' && subcommand === 'create') {
@@ -136,4 +141,15 @@ test("resumes the matching draft, confirms an existing public release, and refus
   expect(conflict.result.status).not.toBe(0);
   expect(conflict.result.stderr).toContain("APK conflicts");
   expect(conflict.calls.every((args) => args[0] === "api")).toBe(true);
+});
+
+test("checks the newest public Android version code even if its updater activation failed", () => {
+  const { result, calls } = fixture(null, {
+    tag_name: "android-v0.1.8",
+    draft: false,
+    published_at: "2026-12-11T00:00:00Z",
+  });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("version code must exceed the public 0.1.8 APK");
+  expect(calls.every((args) => args[0] === "api")).toBe(true);
 });

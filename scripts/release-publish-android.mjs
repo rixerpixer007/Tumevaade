@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { compareVersions, readPreparedRelease } from "./release-lib.mjs";
+import { compareVersions, parseVersions, readPreparedRelease } from "./release-lib.mjs";
 
 const repo = "rixerpixer007/Tumevaade";
 const sha = process.env.GITHUB_SHA;
@@ -56,19 +56,32 @@ verifyTarget(release);
 if (!release || release.draft) {
   const published = api("contents/release/android.json?ref=main");
   const active = JSON.parse(Buffer.from(published.content, "base64").toString("utf8"));
+  const latest = items
+    .filter(
+      ({ tag_name: name, published_at: date, draft, prerelease }) =>
+        !draft && !prerelease && date && /^android-v\d+\.\d+\.\d+$/.test(name),
+    )
+    .map(({ tag_name: name }) => name.slice("android-v".length))
+    .sort(compareVersions)
+    .at(-1);
   if (
     !Number.isSafeInteger(active.versionCode) ||
     versions.androidVersionCode <= active.versionCode ||
-    items.some(
-      ({ tag_name: name, published_at: date, draft, prerelease }) =>
-        !draft &&
-        !prerelease &&
-        date &&
-        /^android-v\d+\.\d+\.\d+$/.test(name) &&
-        compareVersions(name.slice("android-v".length), version) >= 0,
-    )
+    (latest && compareVersions(latest, version) >= 0)
   ) {
     throw new Error("Android already has this version or a newer release.");
+  }
+  if (latest && latest !== active.versionName) {
+    const source = api(`contents/release/version.properties?ref=refs/tags/android-v${latest}`);
+    const publicVersions = parseVersions(Buffer.from(source.content, "base64").toString("utf8"));
+    if (
+      publicVersions.androidVersionName !== latest ||
+      versions.androidVersionCode <= publicVersions.androidVersionCode
+    ) {
+      throw new Error(
+        `The Android version code must exceed the public ${latest} APK even when updater activation is pending.`,
+      );
+    }
   }
   const notesPath = ".output/release/android/notes.md";
   const values = {

@@ -46,14 +46,13 @@ export function compareVersions(left, right) {
 
 export function bumpVersions(current, version, target) {
   validateVersion(version);
-  if (!["all", "extension", "android"].includes(target))
-    throw new Error("Target must be all, extension, or android.");
+  const platforms = selectedPlatforms(target);
   const next = { ...current };
   for (const [platform, key] of [
     ["extension", "extensionVersion"],
     ["android", "androidVersionName"],
   ]) {
-    if (target !== "all" && target !== platform) continue;
+    if (!platforms[platform]) continue;
     if (compareVersions(version, current[key]) <= 0)
       throw new Error(`${platform} version must increase from ${current[key]}.`);
     next[key] = version;
@@ -64,6 +63,13 @@ export function bumpVersions(current, version, target) {
     }
   }
   return next;
+}
+
+function selectedPlatforms(target) {
+  if (!["all", "extension", "android"].includes(target)) {
+    throw new Error("Target must be all, extension, or android.");
+  }
+  return { android: target !== "extension", extension: target !== "android" };
 }
 
 export function releaseNotesPath({ target, version }) {
@@ -80,11 +86,7 @@ export function readPreparedRelease({ dryRun = false } = {}) {
   }
   const { target, version } = JSON.parse(fs.readFileSync("release/prepared.json", "utf8"));
   validateVersion(version);
-  if (!["all", "android", "extension"].includes(target)) {
-    throw new Error("The prepared release has an invalid platform selection.");
-  }
-  const android = target !== "extension";
-  const extension = target !== "android";
+  const { android, extension } = selectedPlatforms(target);
   if (
     (android && version !== versions.androidVersionName) ||
     (extension && version !== versions.extensionVersion)

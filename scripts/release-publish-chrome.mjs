@@ -3,6 +3,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chromeUploadPhase,
   createChromeStore,
   getChromeAccessToken,
   submitChromePackage,
@@ -25,8 +26,8 @@ try {
   summary("## Chrome Web Store");
   const publisherId = process.env.CWS_PUBLISHER_ID;
   if (readOnly && (!publisherId || !process.env.CWS_SERVICE_ACCOUNT_KEY)) {
-    summary(
-      "Chrome Store access check skipped. Configure the publisher ID and Chrome release environment secret, then run another dry run.",
+    throw new Error(
+      "Configure the publisher ID and Chrome release environment secret to verify Store access.",
     );
   } else {
     const { extension, versions } = readPreparedRelease({ dryRun: readOnly });
@@ -49,24 +50,32 @@ try {
       summary(`Verified read-only Store access and the Chrome ${version} package.`);
     } else {
       const directory = path.join(process.env.RUNNER_TEMP, "tumevaade-chrome");
-      const previous = path.join(directory, "previous", "receipt.json");
+      const readPrevious = (file) => {
+        const source = path.join(directory, "previous", file);
+        return fs.existsSync(source) ? JSON.parse(fs.readFileSync(source, "utf8")) : undefined;
+      };
       const receiptPath = path.join(directory, "receipt.json");
       const archive = fs.readFileSync(zip);
       const sha256 = createHash("sha256").update(archive).digest("hex");
       const attemptId = process.env.CHROME_ATTEMPT_ID;
       if (!/^\d+$/.test(attemptId ?? ""))
         throw new Error("The Chrome upload attempt could not be recorded.");
-      const last = fs.existsSync(previous) ? JSON.parse(fs.readFileSync(previous, "utf8")) : null;
-      const receipt =
-        last &&
-        last.attemptId === process.env.PREVIOUS_CHROME_ATTEMPT_ID &&
-        last.version === version &&
-        last.sha256 === sha256
-          ? last.phase
-          : undefined;
+      const lastAttempt = readPrevious("attempt.json");
+      const lastReceipt = readPrevious("receipt.json");
+      const inherited =
+        lastReceipt && lastReceipt.attemptId === process.env.PREVIOUS_CHROME_ATTEMPT_ID
+          ? lastReceipt
+          : lastAttempt && { version: lastAttempt.version, phase: "uploading" };
+      const receipt = chromeUploadPhase(inherited, version, sha256);
+      const writeReceipt = (record) =>
+        fs.writeFileSync(receiptPath, JSON.stringify({ ...record, attemptId }) + "\n");
       const save = (phase) =>
-        fs.writeFileSync(receiptPath, JSON.stringify({ attemptId, version, sha256, phase }) + "\n");
-      if (receipt) save(receipt);
+        writeReceipt(
+          phase === "failed" && inherited?.version !== version && inherited
+            ? inherited
+            : { version, sha256, phase },
+        );
+      writeReceipt(inherited ?? { version, sha256, phase: "idle" });
       const store = await connect();
       const result = await submitChromePackage({
         store,
@@ -83,8 +92,6 @@ try {
         PUBLISHED_TO_TESTERS:
           "is published to testers. Check the listing’s visibility in the Dashboard.",
         SUPERSEDED: "was superseded by a newer Chrome revision.",
-        ACCEPTED:
-          "was accepted for review. The version is still being reflected in the Store’s status.",
       };
       summary(`Chrome ${version} ${messages[result]}`);
     }

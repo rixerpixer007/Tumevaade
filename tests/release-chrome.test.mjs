@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { createChromeStore, submitChromePackage } from "../scripts/release-chrome-lib.mjs";
+import {
+  chromeUploadPhase,
+  createChromeStore,
+  submitChromePackage,
+} from "../scripts/release-chrome-lib.mjs";
 
 const itemId = "kiehioimhdfibljnljfghimnmjckdoio";
 const name = `publishers/12345/items/${itemId}`;
@@ -74,7 +78,7 @@ test("replaces an older pending Chrome revision, waits for upload processing, an
   expect(f.calls[3].url).toBe(`https://chromewebstore.googleapis.com/upload/v2/${name}:upload`);
   expect(f.calls[3].body).toBe(archive);
   expect(JSON.parse(f.calls[7].body)).toEqual({ publishType: "DEFAULT_PUBLISH" });
-  expect(f.saved).toEqual(["uploading", "processing", "uploaded", "submitted"]);
+  expect(f.saved).toEqual(["uploading", "processing", "uploaded", "submitting", "submitted"]);
 });
 
 test("a repeated or older run never cancels a matching or newer pending submission", async () => {
@@ -115,4 +119,28 @@ test("reports a failed replacement upload without submitting an unknown package"
     "upload",
   ]);
   expect(f.saved).toEqual(["uploading", "failed"]);
+});
+
+test("a duplicate dispatch preserves uncertainty even when a rebuilt ZIP differs", async () => {
+  const previous = { version: "0.1.10", sha256: "old ZIP", phase: "uploading" };
+  const f = fixture(
+    [status(undefined, "SUCCEEDED")],
+    chromeUploadPhase(previous, "0.1.10", "rebuilt ZIP"),
+  );
+  await expect(f.submit()).rejects.toThrow("upload outcome is unknown");
+  expect(f.calls.map(operation)).toEqual(["fetchStatus"]);
+  expect(chromeUploadPhase(previous, "0.1.9", "earlier ZIP")).toBe("newer");
+  expect(chromeUploadPhase(previous, "0.1.11", "new version")).toBeUndefined();
+});
+
+test("an accepted request without a version read-back is unconfirmed and retries never repeat it", async () => {
+  const f = fixture(
+    [status(), status(), published, ...Array.from({ length: 5 }, () => status())],
+    "uploaded",
+  );
+  await expect(f.submit()).rejects.toThrow("has not confirmed version 0.1.10");
+  expect(f.saved).toEqual(["submitting", "submitted"]);
+  const retry = fixture([status()], "submitting");
+  await expect(retry.submit()).rejects.toThrow("has not confirmed submission");
+  expect(retry.calls.map(operation)).toEqual(["fetchStatus"]);
 });

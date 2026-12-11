@@ -87,6 +87,13 @@ export function createChromeStore({ publisherId, token, fetch: request = fetch }
   };
 }
 
+export function chromeUploadPhase(previous, version, sha256) {
+  if (!previous || ["idle", "failed"].includes(previous.phase)) return;
+  const order = compareChromeVersions(previous.version, version);
+  if (order > 0) return "newer";
+  if (order === 0) return previous.sha256 === sha256 ? previous.phase : "uploading";
+}
+
 function compareChromeVersions(left, right) {
   const parts = (value) => {
     if (typeof value !== "string" || !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(value)) {
@@ -152,14 +159,22 @@ export async function submitChromePackage({
   report,
   wait = delay,
 }) {
-  const status = await store.status();
+  let status = await store.status();
   const { outcome, olderPending } = inspectStatus(status, version);
   if (outcome) return outcome;
-  if (receipt === "submitted") return "ACCEPTED";
+  if (receipt === "newer") return "SUPERSEDED";
+  if (receipt === "submitted" || receipt === "submitting") {
+    throw new Error(
+      `Chrome has not confirmed submission of ${version}. Check the Developer Dashboard before attempting another submission.`,
+    );
+  }
   if (receipt === "uploading")
     throw new Error(
       "The previous Chrome upload outcome is unknown. Reconcile the draft in the Developer Dashboard before submitting.",
     );
+  if (status.lastAsyncUploadState === "IN_PROGRESS" && receipt !== "processing") {
+    throw new Error("A Chrome upload is still processing. Retry after it completes.");
+  }
   if (olderPending) {
     if (receipt === "uploaded" || receipt === "processing") {
       throw new Error(
@@ -170,7 +185,8 @@ export async function submitChromePackage({
     report(
       `Chrome ${olderPending} review was cancelled. The previously published version remains available until a replacement is approved.`,
     );
-    const after = inspectStatus(await store.status(), version);
+    status = await store.status();
+    const after = inspectStatus(status, version);
     if (after.outcome) return after.outcome;
     if (after.olderPending)
       throw new Error(
@@ -231,11 +247,25 @@ export async function submitChromePackage({
   if (beforeSubmit.outcome) return beforeSubmit.outcome;
   if (beforeSubmit.olderPending)
     throw new Error("The Chrome submission changed before publishing.");
-  const result = await store.publish();
+  save("submitting");
+  let result;
+  try {
+    result = await store.publish();
+  } catch (error) {
+    if (error instanceof ChromeRequestError && [400, 401, 403, 429].includes(error.status))
+      save("uploaded");
+    throw error;
+  }
   if (!["PENDING_REVIEW", "PUBLISHED", "PUBLISHED_TO_TESTERS"].includes(result.state)) {
     throw new Error("Chrome did not confirm the review submission. Check the Developer Dashboard.");
   }
   save("submitted");
-  const afterSubmit = inspectStatus(await store.status(), version);
-  return afterSubmit.outcome ?? "ACCEPTED";
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (attempt > 0) await wait(3_000);
+    const afterSubmit = inspectStatus(await store.status(), version);
+    if (afterSubmit.outcome) return afterSubmit.outcome;
+  }
+  throw new Error(
+    `Chrome accepted the request but has not confirmed version ${version}. Retry this job to check its status.`,
+  );
 }

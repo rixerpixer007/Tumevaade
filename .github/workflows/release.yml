@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: publish-tumevaade
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   prepare:
@@ -195,7 +195,7 @@ jobs:
           overwrite: true
 
   chrome-submit:
-    needs: chrome-build
+    needs: [prepare, chrome-build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: chrome-release
@@ -220,23 +220,28 @@ jobs:
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
         run: node scripts/release-publish-chrome.mjs --status
-      - name: Restore receipt if this run was the last Store writer
+      - name: Recover the latest Chrome upload attempt
         if: ${{ !inputs.dry_run }}
         id: previous
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CHROME_VERSION: ${{ needs.prepare.outputs.extension_version }}
         run: |
           mkdir -p "$RUNNER_TEMP/tumevaade-chrome"
-          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/tumevaade-chrome/attempt.txt"
+          printf '{"version":"%s"}\n' "$CHROME_VERSION" > "$RUNNER_TEMP/tumevaade-chrome/attempt.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=chrome-submission-attempt&per_page=100" \
-            --paginate --slurp | jq '[.[].artifacts[] | select(.expired == false)] | sort_by(.created_at, .id) | last // {}' \
+            --paginate --slurp | jq '[.[].artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at, .id) | last // {}' \
             > "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json"
-          if [ "$(jq -r '.workflow_run.id // empty' "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json")" = "$GITHUB_RUN_ID" ]; then
+          PREVIOUS_RUN=$(jq -r '.workflow_run.id // empty' "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json")
+          if [ -n "$PREVIOUS_RUN" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_RUN" | jq -e \
+              '.path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and .head_branch == "main"' > /dev/null
             printf 'id=%s\n' "$(jq -r '.id' "$RUNNER_TEMP/tumevaade-chrome/last-attempt.json")" >> "$GITHUB_OUTPUT"
-            RECEIPT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=chrome-upload-receipt" --jq '.artifacts[] | select(.expired == false) | .id')
+            gh run download "$PREVIOUS_RUN" --name chrome-submission-attempt --dir "$RUNNER_TEMP/tumevaade-chrome/previous"
+            RECEIPT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_RUN/artifacts?name=chrome-upload-receipt" --jq '.artifacts[] | select(.expired == false) | .id')
             if [ -n "$RECEIPT" ]; then
-              gh run download "$GITHUB_RUN_ID" --name chrome-upload-receipt --dir "$RUNNER_TEMP/tumevaade-chrome/previous"
+              gh run download "$PREVIOUS_RUN" --name chrome-upload-receipt --dir "$RUNNER_TEMP/tumevaade-chrome/previous"
             fi
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -244,7 +249,7 @@ jobs:
         id: chrome-attempt
         with:
           name: chrome-submission-attempt
-          path: ${{ runner.temp }}/tumevaade-chrome/attempt.txt
+          path: ${{ runner.temp }}/tumevaade-chrome/attempt.json
           if-no-files-found: error
           overwrite: true
       - name: Submit the verified ZIP for Chrome review
@@ -262,3 +267,47 @@ jobs:
           path: ${{ runner.temp }}/tumevaade-chrome/receipt.json
           if-no-files-found: ignore
           overwrite: true
+
+  summary:
+    if: always() && needs.prepare.result == 'success'
+    needs:
+      [
+        prepare,
+        android-build,
+        android-sign,
+        android-publish,
+        android-activate,
+        chrome-build,
+        chrome-submit,
+      ]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Report both release channels
+        env:
+          ANDROID: ${{ needs.prepare.outputs.android }}
+          CHROME: ${{ needs.prepare.outputs.extension }}
+          ANDROID_BUILD: ${{ needs.android-build.result }}
+          ANDROID_SIGN: ${{ needs.android-sign.result }}
+          ANDROID_PUBLISH: ${{ needs.android-publish.result }}
+          ANDROID_ACTIVATE: ${{ needs.android-activate.result }}
+          CHROME_BUILD: ${{ needs.chrome-build.result }}
+          CHROME_SUBMIT: ${{ needs.chrome-submit.result }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          printf '## Release jobs\n\n' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ANDROID" = true ]; then
+            printf -- '- Android unsigned APK build: %s\n' "$ANDROID_BUILD" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$DRY_RUN" = false ]; then
+              printf -- '- Android signing: %s\n- APK publication: %s\n- Updater activation: %s\n' \
+                "$ANDROID_SIGN" "$ANDROID_PUBLISH" "$ANDROID_ACTIVATE" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          if [ "$CHROME" = true ]; then
+            if [ "$DRY_RUN" = true ]; then
+              printf -- '- Chrome package: %s\n- Read-only Store access: %s\n' "$CHROME_BUILD" "$CHROME_SUBMIT" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf -- '- Chrome package: %s\n- Store job: %s. See the Chrome Web Store summary for the revision state.\n' \
+                "$CHROME_BUILD" "$CHROME_SUBMIT" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi

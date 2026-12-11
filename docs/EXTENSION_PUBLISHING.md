@@ -244,9 +244,10 @@ only built HTML, CSS, and JavaScript. It must not contain:
 - source maps (`*.map`);
 - unrelated screenshots, fixtures, or private Stuudium data.
 
-Also load the production folder `.output/chrome-mv3` in a dedicated Chrome and
-Brave profile and complete the live checklist in
-[EXTENSION_DEVELOPMENT.md](EXTENSION_DEVELOPMENT.md) before uploading.
+For hands-on verification, load the production folder `.output/chrome-mv3` in
+dedicated Chrome and Brave profiles and use the live checklist in
+[EXTENSION_DEVELOPMENT.md](EXTENSION_DEVELOPMENT.md). Complete these checks for a
+first submission and whenever an update warrants hands-on testing.
 
 ## 6. Submit the first Chrome Web Store version
 
@@ -425,7 +426,7 @@ If this channel is approved later:
 Publishing in Edge Add-ons is not necessary for initial Brave users because
 Brave can install the Chrome Web Store listing.
 
-## Owner-only checklist
+## Owner-only checklist for initial setup and listing changes
 
 The following cannot be completed until the owner supplies or verifies the
 external accounts and public assets:
@@ -436,8 +437,9 @@ external accounts and public assets:
 - Approve the public name, icon, screenshots, promotional image, descriptions,
   category, regions, privacy policy, homepage, and support URL.
 - Decide between immediate and deferred publication.
-- Upload the ZIP, submit it for review, respond to store communication, and
-  publish the approved item.
+- Upload and submit the first package in the Dashboard. Configure the GitHub
+  release environment for routine submissions through T3. Respond to policy
+  or review messages in the Dashboard.
 - Optionally create and verify a Microsoft Partner Center account later.
 
 Repository contributors can prepare and validate source and artifacts, but they
